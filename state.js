@@ -1,589 +1,232 @@
-// =========================================================================
-// 1. STATE, GRAFİK KURULUMU, SEKME BAŞLIĞI (7 SN) & ÇALIŞMA ALANI KAYDI
-// =========================================================================
-const brandLink = document.getElementById("brand-link");
-if (brandLink) brandLink.href = window.location.origin;
+// state.js — Ana Uygulama Durumu, LightweightCharts Kurulumu ve Yardımcı Fonksiyonlar
 
-let titleSplashDone = false;
-setTimeout(() => {
-  titleSplashDone = true;
-  updateBrowserTabTitle();
-}, 7000);
-
-function isBistSymbol(symbol, explicitType = null) {
-  if (explicitType) return String(explicitType).toUpperCase() === "BIST";
-  const sym = String(symbol || "").toUpperCase().trim();
-  if (!sym) return false;
-  if (typeof state !== "undefined" && sym === (state.symbol || "").toUpperCase() && state.type) {
-    return state.type === "BIST";
-  }
-  if (typeof state !== "undefined" && state.watchlists && state.watchlists.lists) {
-    for (const arr of Object.values(state.watchlists.lists)) {
-      const found = arr.find(x => String(x.symbol || "").toUpperCase() === sym);
-      if (found && found.type) return String(found.type).toUpperCase() === "BIST";
-    }
-  }
-  return !/(USDT|USDC|BUSD|BTC|ETH|\.P$|USD|EUR|XAU|XAG|NDX|SPX|DJI|OIL|DXY)/i.test(sym);
-}
-
-function getPriceFormat(symbol, lastPrice, explicitType = null) {
-  const sym = String(symbol || (typeof state !== "undefined" ? state.symbol : "") || "").toUpperCase().trim();
-  const manualSettings = JSON.parse(localStorage.getItem("symbolPrecisions") || "{}");
-
-  // 1. Önce kullanıcının manuel seçimi var mı kontrol et
-  if (sym && manualSettings[sym] !== undefined && manualSettings[sym] !== null) {
-    const p = Math.max(0, Math.min(8, Number(manualSettings[sym])));
-    return { type: "price", precision: p, minMove: Number(Math.pow(10, -p).toFixed(p)) };
-  }
-
-  const price = Math.abs(Number(lastPrice));
-
-  // 2. BIST sembolleri için sabit 2 basamak (veya fiyata göre otomatik aralık)
-  if (isBistSymbol(sym, explicitType) || !price || isNaN(price) || price >= 1) {
-    return { type: "price", precision: 2, minMove: 0.01 };
-  }
-  if (price >= 0.01) {
-    return { type: "price", precision: 4, minMove: 0.0001 };
-  }
-  return { type: "price", precision: 6, minMove: 0.000001 };
-}
-
-function getDynamicPrecision(samplePrice, symbol = (typeof state !== "undefined" ? state.symbol : ""), explicitType = null) {
-  return getPriceFormat(symbol, samplePrice, explicitType);
-}
-
-function formatTrPrice(v, symbol = (typeof state !== "undefined" ? state.symbol : ""), explicitType = null) {
-  if (v === null || v === undefined || isNaN(Number(v))) return "-";
-  const num = Number(v);
-  const pf = getPriceFormat(symbol, num, explicitType);
-  return num.toLocaleString("tr-TR", {
-    minimumFractionDigits: pf.precision,
-    maximumFractionDigits: pf.precision
-  });
-}
-
-function setSymbolPrecision(symbol, precisionValue) {
-  const sym = String(symbol || state.symbol || "").toUpperCase().trim();
-  if (!sym) return;
-  const manualSettings = JSON.parse(localStorage.getItem("symbolPrecisions") || "{}");
-  if (precisionValue === null || precisionValue === "auto") {
-    delete manualSettings[sym];
-  } else {
-    manualSettings[sym] = Math.max(0, Math.min(8, Number(precisionValue)));
-  }
-  localStorage.setItem("symbolPrecisions", JSON.stringify(manualSettings));
-
-  const lastP = state.candles?.length ? state.candles[state.candles.length - 1].close : 1;
-  const pf = getPriceFormat(sym, lastP, state.type);
-  candleSeries.applyOptions({ priceFormat: pf });
-
-  if (typeof rebuildAllIndicators === "function") rebuildAllIndicators();
-  if (typeof renderWatchlistItems === "function") renderWatchlistItems();
-  if (typeof renderDrawings === "function") renderDrawings();
-  if (typeof updateBrowserTabTitle === "function") updateBrowserTabTitle();
-  if (state.candles?.length) {
-    const lastC = state.candles[state.candles.length - 1];
-    const lastV = state.volumes[state.volumes.length - 1]?.value;
-    if (typeof updateOhlcLegend === "function") updateOhlcLegend(lastC, lastV, null, false);
-  }
-}
-
-function updateBrowserTabTitle() {
-  if (!titleSplashDone) {
-    document.title = "furkanharun | Trading Terminal v2.21";
-    return;
-  }
-  const sym = state.symbol || "BTCUSDT.P";
-  let price = null;
-  if (state.candles && state.candles.length > 0) {
-    price = state.candles[state.candles.length - 1].close;
-  } else if (state.watchlists && state.watchlists.lists) {
-    Object.values(state.watchlists.lists).forEach(arr => {
-      const found = arr.find(x => x.symbol.toUpperCase() === sym.toUpperCase());
-      if (found && found.last !== undefined && found.last !== "-") price = Number(found.last);
-    });
-  }
-  if (price === null || isNaN(price)) {
-    document.title = `${sym} | furkanharun`;
-    return;
-  }
-  const cachedMeta = state.dailyVolCache[sym.toUpperCase()];
-  const baseRef = (cachedMeta && cachedMeta.prevClose) ? cachedMeta.prevClose : (state.prevClose || state.refOpen);
-  let chg = 0;
-  if (baseRef) {
-    chg = ((price - baseRef) / baseRef) * 100;
-  } else if (state.watchlists && state.watchlists.lists) {
-    Object.values(state.watchlists.lists).forEach(arr => {
-      const found = arr.find(x => x.symbol.toUpperCase() === sym.toUpperCase());
-      if (found && found.change !== undefined) chg = Number(found.change);
-    });
-  }
-  const arrow = chg >= 0 ? "▲" : "▼";
-  const sign = chg >= 0 ? "+" : "";
-  document.title = `${sym} ${formatTrPrice(price)} ${arrow} ${sign}${chg.toFixed(2).replace(".", ",")}% | furkanharun`;
-}
-
-function updateTrClock() {
-  const now = new Date();
-  const trStr = now.toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour12: false });
-  const el = document.getElementById("live-tr-clock");
-  if (el) el.textContent = `${trStr} (UTC+3)`;
-}
-setInterval(updateTrClock, 1000);
-updateTrClock();
-
-const defaultTFs = [
-  { tf: "1m", label: "1d", starred: true },
-  { tf: "5m", label: "5d", starred: true },
-  { tf: "15m", label: "15d", starred: true },
-  { tf: "1h", label: "1S", starred: true },
-  { tf: "2h", label: "2S", starred: false },
-  { tf: "4h", label: "4S", starred: true },
-  { tf: "8h", label: "8S", starred: false },
-  { tf: "1d", label: "1G", starred: true },
-  { tf: "3d", label: "3G", starred: false },
-  { tf: "1w", label: "1H", starred: true },
-  { tf: "1M", label: "1A", starred: true },
-  { tf: "1y", label: "1Y", starred: false }
-];
-
-function tfToSeconds(tf) {
-  const raw = String(tf || "").trim();
-  const mx = raw.match(/^(\d+)[xX](\d+)([mhdwMyY])$/);
-  if (mx) {
-    return parseInt(mx[1], 10) * tfToSeconds(`${mx[2]}${mx[3]}`);
-  }
-  const m = raw.match(/^(\d+)([mhdwMyY])$/);
-  if (!m) return 999999999;
-  const val = parseInt(m[1], 10);
-  const mult = { m: 60, h: 3600, d: 86400, w: 604800, M: 2592000, y: 31536000, Y: 31536000 }[m[2]] || 60;
-  return val * mult;
-}
-
-function sortTimeframesAsc(list) {
-  return [...list].sort((a, b) => tfToSeconds(a.tf) - tfToSeconds(b.tf));
-}
-
-let savedTFs = sortTimeframesAsc(JSON.parse(localStorage.getItem("fh_timeframes")) || defaultTFs);
-
-const defaultChartTypes = [
-  { id: "candles", label: "Mumlar", starred: true },
-  { id: "hollow_candles", label: "İçi Boş Mumlar", starred: false },
-  { id: "ohlc_bars", label: "Çubuklar (OHLC)", starred: false },
-  { id: "line", label: "Çizgi", starred: false },
-  { id: "area", label: "Alan", starred: false },
-  { id: "baseline", label: "Temel Çizgi (Baseline)", starred: false },
-  { id: "heikin_ashi", label: "Heikin Ashi", starred: true },
-  { id: "high_low", label: "Yüksek-Düşük", starred: false },
-  { id: "renko", label: "Renko", starred: false },
-  { id: "line_break", label: "Çizgi kesme", starred: false },
-  { id: "kagi", label: "Kagi", starred: false },
-  { id: "pnf", label: "Nokta & şekil", starred: false },
-  { id: "range", label: "Aralık", starred: false }
-];
-
-let savedChartTypes = (() => {
-  try {
-    const raw = JSON.parse(localStorage.getItem("fh_chart_types"));
-    if (Array.isArray(raw) && raw.length) {
-      return defaultChartTypes.map(def => {
-        const found = raw.find(x => x.id === def.id);
-        return found ? { ...def, starred: !!found.starred } : def;
-      });
-    }
-  } catch (_) {}
-  return defaultChartTypes;
-})();
-
-let savedChartTypeParams = JSON.parse(localStorage.getItem("fh_chart_type_params")) || {
-  atrLen: 14,
-  lineBreakCount: 3,
-  kagiReversalPct: 1.0,
-  pnfReversalBoxes: 3
-};
-let candleColors = JSON.parse(localStorage.getItem("fh_candle_colors")) || {
-  upColor: "#26a69a", downColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350"
-};
-
-let state = {
-  symbol: "BTCUSDT.P",
-  type: "CRYPTO",
-  interval: "15m",
-  chartType: localStorage.getItem("fh_active_chart_type") || "candles",
-  chartTypeParams: savedChartTypeParams,
-  cryptoMode: "TR03",
-  candlesVisible: true,
-  volVisible: true,
-  volMaVisible: true,
-  volMaLength: 20,
-  volMaColor: "#ff9800",
-  refOpen: null,
-  prevClose: null,
-  activeDailyVol: null,
-  activeAvgDailyVol30: null,
-  dailyVolCache: {},
-  fullCandles: [],
-  fullVolumes: [],
+const state = {
+  symbol: 'PLTUR',
+  market: 'bist',
+  tf: '1d',
   candles: [],
-  volumes: [],
-  loadedSymbol: null,
-  isLoadingChart: false,
-  loadSeqId: 0,
-  activeFetchController: null,
-  watchlists: null,
-  filterStar: false,
-  filterFlag: null,
-  filterCategory: "ALL",
-  addToListMode: false,
-  activeTool: "cursor",
-  magnetMode: false,
-  stayInDrawingMode: false,
-  allDrawingsLocked: false,
-  drawingsHidden: false,
-  rulerEphemeralActive: false,
+  activeTool: 'cursor',
+  magnet: false,
+  drawColor: '#2962ff',
+  drawWidth: 2,
+  drawDash: 'solid',
   drawings: [],
-  undoStack: [],
-  redoStack: [],
-  selectedDrawIdx: -1,
-  dragTarget: null,
-  dragStartPt: null,
-  dragStartPx: null,
-  tempDrawing: null,
-  drawingStep: 0,
-  replayActive: false,
-  replaySelecting: false,
-  replayIndex: 0,
-  replayPlaying: false,
-  replayTimer: null,
-  hoverX: null,
-  hoverY: null,
+  selectedDrawingId: null,
   indicators: [],
-  compareSeries: null,
-  compareSymbol: null,
-  compareType: "CRYPTO",
-  compareColor: localStorage.getItem("fh_compare_color") || "#fbc02d",
-  compareVisible: true
+  savedScripts: JSON.parse(localStorage.getItem('harun_saved_pine_scripts') || '[]'),
+  alarms: JSON.parse(localStorage.getItem('harun_terminal_alarms') || '[]'),
+  watchlist: JSON.parse(localStorage.getItem('harun_terminal_watchlist') || 'null') || [
+    { symbol: 'PLTUR', market: 'bist' },
+    { symbol: 'KTLEV', market: 'bist' },
+    { symbol: 'DOFRB', market: 'bist' },
+    { symbol: 'BETAE', market: 'bist' },
+    { symbol: 'THYAO', market: 'bist' },
+    { symbol: 'ASELS', market: 'bist' },
+    { symbol: 'BTCUSDT', market: 'kripto' },
+    { symbol: 'ETHUSDT', market: 'kripto' },
+    { symbol: 'TNSRUSDT', market: 'kripto' },
+    { symbol: 'NDX', market: 'abd' },
+    { symbol: 'XAUUSD', market: 'emtia' },
+    { symbol: 'UKOIL', market: 'emtia' }
+  ],
+  quoteCache: {},
+  scaleMode: 'auto'
 };
 
-function parseChartTimeToDate(t) {
-  if (typeof t === "string") {
-    const parts = t.split("-").map(Number);
-    if (parts.length === 3) return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
-  }
-  if (t && typeof t === "object" && "year" in t) {
-    return new Date(Date.UTC(t.year, t.month - 1, t.day, 12, 0, 0));
-  }
-  const num = Number(t);
-  return Number.isFinite(num) ? new Date(num * 1000) : new Date();
+// Dinamik Ondalık Hassasiyeti (Kripto düşük fiyatlı coinler ve BIST için)
+function getPriceFormat(symbol, samplePrice) {
+  const p = Number(samplePrice) || 10;
+  if (p < 0.01) return { type: 'price', precision: 6, minMove: 0.000001 };
+  if (p < 1) return { type: 'price', precision: 4, minMove: 0.0001 };
+  if (p < 10) return { type: 'price', precision: 3, minMove: 0.001 };
+  return { type: 'price', precision: 2, minMove: 0.01 };
 }
 
-function chartTimeToUnixSec(t) {
-  if (typeof t === "number") return t;
-  if (typeof t === "string") {
-    const parts = t.split("-").map(Number);
-    if (parts.length === 3) return Math.floor(Date.UTC(parts[0], parts[1] - 1, parts[2], 0, 0, 0) / 1000);
-  }
-  if (t && typeof t === "object" && "year" in t) {
-    return Math.floor(Date.UTC(t.year, t.month - 1, t.day, 0, 0, 0) / 1000);
-  }
-  return 0;
+function formatTrPrice(val, symbol) {
+  if (val === null || val === undefined || isNaN(val)) return '-';
+  const num = Number(val);
+  const abs = Math.abs(num);
+  let dec = 2;
+  if (abs > 0 && abs < 0.01) dec = 6;
+  else if (abs < 1) dec = 4;
+  else if (abs < 10) dec = 3;
+  return num.toLocaleString('tr-TR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
 
-const formatIstanbulCrosshairTime = (timeVal) => {
-  const isBusinessStr = typeof timeVal === "string" || (timeVal && typeof timeVal === "object" && "year" in timeVal);
-  const d = parseChartTimeToDate(timeVal);
-  const isDaily = isBusinessStr || tfToSeconds(state.interval) >= 86400;
-  if (isDaily) {
-    return d.toLocaleDateString("tr-TR", { timeZone: isBusinessStr ? "UTC" : "Europe/Istanbul", day: "2-digit", month: "short", year: "2-digit" });
-  }
-  return d.toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-};
+function showToast(msg, borderColor = '#2962ff') {
+  const container = document.getElementById('toastContainer');
+  if (!container) return;
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.style.borderLeftColor = borderColor;
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 250);
+  }, 3200);
+}
 
-const chartContainer = document.getElementById("chart-container");
+// LightweightCharts Ana Grafik Oluşturma
+const chartContainer = document.getElementById('tvChart');
 const chart = LightweightCharts.createChart(chartContainer, {
   layout: {
-    background: { type: "solid", color: "#131722" },
-    textColor: "#d1d4dc",
-    attributionLogo: false
+    background: { type: 'solid', color: '#131722' },
+    textColor: '#d1d4dc',
+    fontSize: 12
   },
-  grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
-  crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-  localization: { locale: "tr-TR", timeFormatter: formatIstanbulCrosshairTime },
-  rightPriceScale: { borderColor: "#2a2e39", scaleMargins: { top: 0.12, bottom: 0.22 } },
+  grid: {
+    vertLines: { color: 'rgba(42, 46, 57, 0.5)' },
+    horzLines: { color: 'rgba(42, 46, 57, 0.5)' }
+  },
+  crosshair: {
+    mode: LightweightCharts.CrosshairMode.Normal,
+    vertLine: { color: '#787b86', width: 1, style: 2, labelBackgroundColor: '#2962ff' },
+    horzLine: { color: '#787b86', width: 1, style: 2, labelBackgroundColor: '#2962ff' }
+  },
+  rightPriceScale: {
+    borderColor: '#2a2e39',
+    autoScale: true,
+    scaleMargins: { top: 0.1, bottom: 0.2 }
+  },
   timeScale: {
-    borderColor: "#2a2e39",
+    borderColor: '#2a2e39',
     timeVisible: true,
     secondsVisible: false,
-    tickMarkFormatter: (time, tickMarkType) => {
-      const isBusinessStr = typeof time === "string" || (time && typeof time === "object" && "year" in time);
-      const d = parseChartTimeToDate(time);
-      const isDaily = isBusinessStr || tfToSeconds(state.interval) >= 86400;
-      if (isDaily || tickMarkType <= 2) {
-        return d.toLocaleDateString("tr-TR", { timeZone: isBusinessStr ? "UTC" : "Europe/Istanbul", day: "2-digit", month: "short" });
-      }
-      return d.toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit", hour12: false });
-    }
+    rightOffset: 8
   },
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
-  handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+  handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true }
 });
 
-// Sol Alt TradingView Logosunu Kaldır & Sadece "furkanharun" IP Yolu Bağlantısı Ekle
-(function initChartCornerBranding() {
-  const wrapper = chartContainer.parentElement || chartContainer;
-  let link = document.getElementById("fh-chart-corner-brand");
-  if (!link) {
-    link = document.createElement("a");
-    link.id = "fh-chart-corner-brand";
-    link.className = "fh-chart-corner-brand";
-    link.textContent = "furkanharun";
-    link.title = "Ana Sayfa / Sunucu Bağlantısı";
-    wrapper.appendChild(link);
-  }
-  link.href = window.location.origin + "/";
-})();
-
-function setChartPanEnabled(enabled) {
-  chart.applyOptions({
-    handleScroll: { mouseWheel: true, pressedMouseMove: enabled, horzTouchDrag: enabled, vertTouchDrag: enabled }
-  });
-}
-
+// Ana Mum Serisi
 const candleSeries = chart.addCandlestickSeries({
-  upColor: candleColors.upColor,
-  downColor: candleColors.downColor,
-  borderVisible: false,
-  wickUpColor: candleColors.wickUpColor,
-  wickDownColor: candleColors.wickDownColor,
+  upColor: '#089981',
+  downColor: '#f23645',
+  borderUpColor: '#089981',
+  borderDownColor: '#f23645',
+  wickUpColor: '#089981',
+  wickDownColor: '#f23645'
 });
 
-let openRefLine = null;
-
+// Hacim Serisi (Alt Bölge)
 const volumeSeries = chart.addHistogramSeries({
-  priceFormat: { type: "volume" },
-  priceScaleId: "volume_scale",
-});
-chart.priceScale("volume_scale").applyOptions({ scaleMargins: { top: 0.80, bottom: 0 } });
-
-const volumeMASeries = chart.addLineSeries({
-  color: state.volMaColor,
-  lineWidth: 2,
-  priceFormat: { type: "volume" },
-  priceScaleId: "volume_scale",
-  lastValueVisible: false,
-  priceLineVisible: false,
-  crosshairMarkerVisible: true,
+  priceFormat: { type: 'volume' },
+  priceScaleId: 'volume_scale'
 });
 
-const drawCanvas = document.getElementById("drawing-canvas");
-const ctx = drawCanvas.getContext("2d");
+chart.priceScale('volume_scale').applyOptions({
+  scaleMargins: { top: 0.82, bottom: 0 }
+});
 
-// Son Muma Git Butonu
-(function initJumpToLatestButton() {
-  const wrapper = chartContainer.parentElement || chartContainer;
-  let btn = document.getElementById("jump-to-latest-btn");
-  if (!btn) {
-    btn = document.createElement("button");
-    btn.id = "jump-to-latest-btn";
-    btn.className = "jump-to-latest-btn";
-    btn.title = "En Son Muma Git";
-    btn.innerHTML = "»";
-    wrapper.appendChild(btn);
-  }
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    chart.timeScale().scrollToRealTime();
-    btn.classList.remove("visible");
-  });
-})();
-
-let altMainSeries = null;
-
-function clearAltMainSeries() {
-  if (altMainSeries) {
-    try { chart.removeSeries(altMainSeries); } catch (_) {}
-    altMainSeries = null;
-  }
-}
-
-function updateJumpToLatestVisibility() {
-  const btn = document.getElementById("jump-to-latest-btn");
-  if (!btn) return;
-  const priceScaleW = chart.priceScale("right").width() || 65;
-  btn.style.right = `${Math.round(priceScaleW + 14)}px`;
-  const scrollPos = chart.timeScale().scrollPosition();
-  if (scrollPos < -1.5) btn.classList.add("visible");
-  else btn.classList.remove("visible");
-}
-
-let scaleState = {
-  autoScale: true,
-  lockRatio: false,
-  priceOnly: true,
-  invertScale: false,
-  mode: 0
-};
-
-function applyScaleOptions() {
-  chart.priceScale("right").applyOptions({
-    autoScale: scaleState.autoScale,
-    invertScale: scaleState.invertScale,
-    mode: scaleState.mode
-  });
-  document.getElementById("btn-scale-auto")?.classList.toggle("active", scaleState.autoScale);
-  document.getElementById("btn-scale-log")?.classList.toggle("active", scaleState.mode === 1);
-  document.getElementById("btn-scale-pct")?.classList.toggle("active", scaleState.mode === 2);
-  const chkAuto = document.getElementById("chk-auto");
-  if (chkAuto) chkAuto.textContent = scaleState.autoScale ? "✓" : "";
-  const chkInv = document.getElementById("chk-invert");
-  if (chkInv) chkInv.textContent = scaleState.invertScale ? "✓" : "";
-  [0, 1, 2, 3].forEach(m => {
-    const el = document.getElementById(`chk-mode-${m}`);
-    if (el) el.textContent = scaleState.mode === m ? "✓" : "";
-  });
-}
-
-function fitChartDataAuto() {
-  scaleState.autoScale = true;
-  applyScaleOptions();
-  chart.timeScale().fitContent();
-}
-
+// Canvas & Grafik Boyutlandırma
 function resizeChart() {
-  const w = chartContainer.clientWidth;
-  const h = chartContainer.clientHeight;
+  const area = document.getElementById('chartArea');
+  const canvas = document.getElementById('overlayCanvas');
+  if (!area || !canvas) return;
+  const w = area.clientWidth;
+  const h = area.clientHeight;
   chart.applyOptions({ width: w, height: h });
-  drawCanvas.width = w;
-  drawCanvas.height = h;
-  if (typeof renderDrawings === "function") renderDrawings();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (typeof renderDrawings === 'function') renderDrawings();
 }
-new ResizeObserver(resizeChart).observe(chartContainer);
 
-chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-  updateJumpToLatestVisibility();
-  if (typeof updateFloatingBar === "function") updateFloatingBar();
-  if (typeof renderDrawings === "function") renderDrawings();
-});
-chart.timeScale().subscribeVisibleTimeRangeChange(() => {
-  updateJumpToLatestVisibility();
-  if (typeof updateFloatingBar === "function") updateFloatingBar();
-  if (typeof renderDrawings === "function") renderDrawings();
-});
-chartContainer.addEventListener("wheel", () => requestAnimationFrame(() => {
-  updateJumpToLatestVisibility();
-  if (typeof updateFloatingBar === "function") updateFloatingBar();
-  if (typeof renderDrawings === "function") renderDrawings();
-}));
+window.addEventListener('resize', resizeChart);
 
-function saveAllWorkspaceState(showBadge = true) {
-  if (typeof saveDrawings === "function") saveDrawings();
-  const indMeta = state.indicators.map(ind => ({
-    code: ind.code,
-    name: ind.name,
-    isHarunV2: !!ind.isHarunV2,
-    inputs: ind.inputs,
-    plotConfigs: ind.plotConfigs,
-    visible: ind.visible
-  }));
-  localStorage.setItem("fh_saved_indicators", JSON.stringify(indMeta));
-  localStorage.setItem("fh_workspace_prefs", JSON.stringify({
-    symbol: state.symbol,
-    type: state.type,
-    interval: state.interval,
-    cryptoMode: state.cryptoMode,
-    volVisible: state.volVisible,
-    volMaVisible: state.volMaVisible,
-    volMaLength: state.volMaLength,
-    volMaColor: state.volMaColor
-  }));
-  if (state.watchlists && typeof persistWatchlists === "function") {
-    localStorage.setItem("fh_watchlists_backup", JSON.stringify(state.watchlists));
-    persistWatchlists();
+// Ölçek Butonları (Oto / Log / % / Sığdır)
+function bindScaleControls() {
+  const btnAuto = document.getElementById('btnScaleAuto');
+  const btnLog = document.getElementById('btnScaleLog');
+  const btnPct = document.getElementById('btnScalePct');
+  const btnReset = document.getElementById('btnResetView');
+
+  const setActivePill = (btn) => {
+    [btnAuto, btnLog, btnPct].forEach(b => b && b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+  };
+
+  if (btnAuto) {
+    btnAuto.onclick = () => {
+      state.scaleMode = 'auto';
+      chart.priceScale('right').applyOptions({ mode: LightweightCharts.PriceScaleMode.Normal, autoScale: true });
+      setActivePill(btnAuto);
+    };
   }
-  if (showBadge) {
-    const badge = document.getElementById("save-status-badge");
-    if (badge) {
-      badge.style.display = "inline-block";
-      setTimeout(() => { badge.style.display = "none"; }, 2200);
-    }
+  if (btnLog) {
+    btnLog.onclick = () => {
+      state.scaleMode = 'log';
+      chart.priceScale('right').applyOptions({ mode: LightweightCharts.PriceScaleMode.Logarithmic });
+      setActivePill(btnLog);
+    };
   }
-}
-document.getElementById("save-workspace-btn")?.addEventListener("click", () => {
-  saveAllWorkspaceState(true);
-  if (typeof syncWorkspaceToCloud === "function") syncWorkspaceToCloud();
-});
-// Sağ Fiyat Ölçeği Üzerinde Sağ Tık ile Ondalık Basamak Seçimi
-(function initPriceScalePrecisionMenu() {
-  if (!chartContainer) return;
-  chartContainer.addEventListener("contextmenu", (e) => {
-    const rect = chartContainer.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const priceScaleW = chart.priceScale("right").width() || 65;
-    if (clickX < rect.width - priceScaleW) return;
+  if (btnPct) {
+    btnPct.onclick = () => {
+      state.scaleMode = 'pct';
+      chart.priceScale('right').applyOptions({ mode: LightweightCharts.PriceScaleMode.Percentage });
+      setActivePill(btnPct);
+    };
+  }
+  if (btnReset) {
+    btnReset.onclick = () => {
+      chart.priceScale('right').applyOptions({ autoScale: true });
+      chart.timeScale().fitContent();
+    };
+  }
 
-    e.preventDefault();
-    let menu = document.getElementById("fh-precision-menu");
-    if (!menu) {
-      menu = document.createElement("div");
-      menu.id = "fh-precision-menu";
-      menu.style.cssText = "position:fixed; z-index:9999; background:#1e222d; border:1px solid #2a2e39; border-radius:6px; padding:4px; min-width:175px; box-shadow:0 8px 24px rgba(0,0,0,0.45); font-size:12px; color:#d1d4dc;";
-      document.body.appendChild(menu);
-      document.addEventListener("click", () => { menu.style.display = "none"; });
-    }
-
-    const sym = (state.symbol || "").toUpperCase();
-    const manual = JSON.parse(localStorage.getItem("symbolPrecisions") || "{}");
-    const cur = manual[sym] !== undefined ? Number(manual[sym]) : "auto";
-    const opts = [
-      { val: "auto", label: "Otomatik Hassasiyet" },
-      { val: 0, label: "0 Basamak (1)" },
-      { val: 2, label: "2 Basamak (0,01)" },
-      { val: 3, label: "3 Basamak (0,001)" },
-      { val: 4, label: "4 Basamak (0,0001)" },
-      { val: 5, label: "5 Basamak (0,00001)" },
-      { val: 6, label: "6 Basamak (0,000001)" },
-      { val: 8, label: "8 Basamak (0,00000001)" }
-    ];
-
-    menu.innerHTML = `
-      <div id="fh-ctx-invert-scale" style="padding:6px 8px; border-radius:4px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-weight:600; color:#fff; background:${scaleState.invertScale ? "rgba(41,98,255,0.22)" : "transparent"};">
-        <span>⇅ Fiyat ölçeğini ters çevir</span>
-        <strong style="color:#2962ff;">${scaleState.invertScale ? "✓" : ""}</strong>
-      </div>
-      <div id="fh-ctx-auto-scale" style="padding:6px 8px; border-radius:4px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; color:#d1d4dc;">
-        <span>Otomatik ölçek</span>
-        <strong style="color:#2962ff;">${scaleState.autoScale ? "✓" : ""}</strong>
-      </div>
-      <div style="height:1px; background:#2a2e39; margin:4px 0;"></div>
-      <div style="padding:4px 8px; font-size:11px; color:#787b86; margin-bottom:2px;">${sym} Ondalık Gösterim</div>` +
-      opts.map(o => `
-        <div data-prec="${o.val}" style="padding:5px 8px; border-radius:4px; cursor:pointer; display:flex; justify-content:space-between; background:${cur === o.val ? "rgba(41,98,255,0.22)" : "transparent"};">
-          <span>${o.label}</span>
-          <strong style="color:#2962ff;">${cur === o.val ? "✓" : ""}</strong>
-        </div>
-      `).join("");
-
-    menu.querySelector("#fh-ctx-invert-scale")?.addEventListener("click", () => {
-      scaleState.invertScale = !scaleState.invertScale;
-      applyScaleOptions();
-      menu.style.display = "none";
-    });
-    menu.querySelector("#fh-ctx-auto-scale")?.addEventListener("click", () => {
-      scaleState.autoScale = !scaleState.autoScale;
-      applyScaleOptions();
-      menu.style.display = "none";
-    });
-
-    menu.querySelectorAll("[data-prec]").forEach(el => {
-      el.addEventListener("click", () => {
-        const raw = el.getAttribute("data-prec");
-        setSymbolPrecision(sym, raw === "auto" ? null : Number(raw));
-        menu.style.display = "none";
-      });
-    });
-
-    menu.style.left = `${Math.min(window.innerWidth - 190, e.clientX)}px`;
-    menu.style.top = `${Math.min(window.innerHeight - 260, e.clientY)}px`;
-    menu.style.display = "block";
+  // Geriye gidilince sağ altta "En Son Muma Git" butonunu göster
+  const btnLatest = document.getElementById('btnScrollLatest');
+  chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+    if (!range || !state.candles.length || !btnLatest) return;
+    const distance = state.candles.length - 1 - range.to;
+    btnLatest.style.display = distance > 5 ? 'flex' : 'none';
   });
-})();
+
+  if (btnLatest) {
+    btnLatest.onclick = () => chart.timeScale().scrollToRealTime();
+  }
+}
+
+// Crosshair Üzerinde OHLC Bilgisini Canlı Güncelle
+chart.subscribeCrosshairMove((param) => {
+  const ohlcEl = document.getElementById('legOhlc');
+  if (!ohlcEl || !state.candles.length) return;
+  let bar = null;
+  if (param && param.time) {
+    bar = param.seriesData.get(candleSeries);
+  }
+  if (!bar) {
+    bar = state.candles[state.candles.length - 1];
+  }
+  if (bar) {
+    ohlcEl.textContent = `A: ${formatTrPrice(bar.open)}  Y: ${formatTrPrice(bar.high)}  D: ${formatTrPrice(bar.low)}  K: ${formatTrPrice(bar.close)}`;
+  }
+});
+
+// Sekme Başlığını 7 Saniye Sonra Canlı Fiyat ve Değişime Çevir
+let titleRotationStarted = false;
+function startDynamicTabTitle() {
+  if (titleRotationStarted) return;
+  titleRotationStarted = true;
+  setTimeout(() => {
+    setInterval(() => {
+      if (!state.candles.length) return;
+      const last = state.candles[state.candles.length - 1];
+      const prev = state.candles.length > 1 ? state.candles[state.candles.length - 2] : last;
+      const chg = prev.close ? ((last.close - prev.close) / prev.close) * 100 : 0;
+      const sign = chg >= 0 ? '+' : '';
+      document.title = `${state.symbol} ${formatTrPrice(last.close)} (${sign}${chg.toFixed(2)}%)`;
+    }, 3000);
+  }, 7000);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  bindScaleControls();
+  resizeChart();
+  startDynamicTabTitle();
+});
