@@ -8,6 +8,7 @@ const DEFAULT_STATIC_WATCHLISTS = {
       { symbol: "BTCUSDT.P", type: "CRYPTO", flag: "orange", starred: true },
       { symbol: "ETHUSDT.P", type: "CRYPTO", flag: "blue", starred: true },
       { symbol: "SOLUSDT.P", type: "CRYPTO", flag: "none", starred: false },
+      { symbol: "LSKUSDT", type: "CRYPTO", flag: "orange", starred: true },
       { symbol: "PLTUR", type: "BIST", flag: "green", starred: true },
       { symbol: "KTLEV", type: "BIST", flag: "green", starred: true },
       { symbol: "DOFRB", type: "BIST", flag: "none", starred: false },
@@ -27,6 +28,7 @@ const STATIC_SYMBOL_CATALOG = [
   { symbol: "AVAXUSDT.P", description: "Avalanche Vadeli (Binance Futures)", exchange: "BINANCE FUTURES", type: "CRYPTO" },
   { symbol: "XRPUSDT.P", description: "Ripple Vadeli (Binance Futures)", exchange: "BINANCE FUTURES", type: "CRYPTO" },
   { symbol: "DOGEUSDT.P", description: "Dogecoin Vadeli (Binance Futures)", exchange: "BINANCE FUTURES", type: "CRYPTO" },
+  { symbol: "LSKUSDT", description: "Lisk Spot (Binance)", exchange: "BINANCE SPOT", type: "CRYPTO" },
   { symbol: "BTCUSDT", description: "Bitcoin Spot (Binance)", exchange: "BINANCE SPOT", type: "CRYPTO" },
   { symbol: "ETHUSDT", description: "Ethereum Spot (Binance)", exchange: "BINANCE SPOT", type: "CRYPTO" },
   { symbol: "PLTUR", description: "Platform Turizm Taşımacılık", exchange: "BIST", type: "BIST" },
@@ -101,7 +103,7 @@ function mapSymbolToYahoo(sym, type) {
   return `${s}.IS`;
 }
 
-async function safeFetchJson(url, timeoutMs = 9500) {
+async function safeFetchJson(url, timeoutMs = 11000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -113,7 +115,11 @@ async function safeFetchJson(url, timeoutMs = 9500) {
     if (!trimmed || trimmed.startsWith("<")) {
       throw new Error("HTML yanıtı döndü");
     }
-    return JSON.parse(trimmed);
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed.contents === "string") {
+      return JSON.parse(parsed.contents);
+    }
+    return parsed;
   } catch (err) {
     clearTimeout(timer);
     throw err;
@@ -122,14 +128,17 @@ async function safeFetchJson(url, timeoutMs = 9500) {
 
 async function fetchJsonWithCorsProxy(targetUrl) {
   const proxies = [
-    (u) => "https://corsproxy.io/?url=" + encodeURIComponent(u),
-    (u) => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u),
-    (u) => "https://api.codetabs.com/v1/proxy?quest=" + encodeURIComponent(u)
+    (u) => "https://api.codetabs.com/v1/proxy?quest=" + encodeURIComponent(u),
+    (u) => "https://corsproxy.org/?" + encodeURIComponent(u),
+    (u) => "https://api.allorigins.win/get?url=" + encodeURIComponent(u),
+    (u) => "https://thingproxy.freeboard.io/fetch/" + u,
+    (u) => "https://corsproxy.io/?url=" + encodeURIComponent(u)
   ];
   let lastErr = null;
   for (const buildUrl of proxies) {
     try {
-      return await safeFetchJson(buildUrl(targetUrl), 9500);
+      const data = await safeFetchJson(buildUrl(targetUrl), 10000);
+      if (data && data.chart) return data;
     } catch (e) {
       lastErr = e;
     }
@@ -234,7 +243,24 @@ async function fetchBinanceKlinesStatic(symbol, interval, isPoll = false) {
       candles = agg.candles;
       volumes = agg.volumes;
     }
-    return { candles, volumes };
+
+    let dailyVolume = null;
+    try {
+      if (state.cryptoMode === "24H") {
+        const t24Url = isFutures
+          ? "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=" + encodeURIComponent(apiSym)
+          : "https://api.binance.com/api/v3/ticker/24hr?symbol=" + encodeURIComponent(apiSym);
+        const t24 = await safeFetchJson(t24Url);
+        dailyVolume = parseFloat(t24.volume || 0);
+      } else {
+        const dArr = await safeFetchJson(baseUrl + "?symbol=" + encodeURIComponent(apiSym) + "&interval=1d&limit=1");
+        if (Array.isArray(dArr) && dArr[0]) {
+          dailyVolume = parseFloat(dArr[0][5] || 0);
+        }
+      }
+    } catch (_) {}
+
+    return { candles, volumes, daily_volume: dailyVolume };
   }
 
   const batchLimit = isFutures ? 1500 : 1000;
@@ -276,20 +302,26 @@ async function fetchBinanceKlinesStatic(symbol, interval, isPoll = false) {
   let refOpen = candles.length ? candles[0].open : null;
   let dailyVolume = 0;
   try {
-    const t24Url = isFutures
-      ? "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=" + encodeURIComponent(apiSym)
-      : "https://api.binance.com/api/v3/ticker/24hr?symbol=" + encodeURIComponent(apiSym);
-    const t24 = await safeFetchJson(t24Url);
-    dailyVolume = parseFloat(t24.volume || 0);
     if (state.cryptoMode === "24H") {
+      const t24Url = isFutures
+        ? "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=" + encodeURIComponent(apiSym)
+        : "https://api.binance.com/api/v3/ticker/24hr?symbol=" + encodeURIComponent(apiSym);
+      const t24 = await safeFetchJson(t24Url);
+      dailyVolume = parseFloat(t24.volume || 0);
       refOpen = parseFloat(t24.openPrice || refOpen);
     } else {
-      const tr03 = getTr03BoundaryUnixSec();
-      const dayCandle = candles.find(c => c.time >= tr03);
-      if (dayCandle) refOpen = dayCandle.open;
-      else {
-        const dArr = await safeFetchJson(baseUrl + "?symbol=" + encodeURIComponent(apiSym) + "&interval=1d&limit=2");
-        if (Array.isArray(dArr) && dArr.length) refOpen = parseFloat(dArr[dArr.length - 1][1]);
+      const dArr = await safeFetchJson(baseUrl + "?symbol=" + encodeURIComponent(apiSym) + "&interval=1d&limit=2");
+      if (Array.isArray(dArr) && dArr.length) {
+        const curDay = dArr[dArr.length - 1];
+        refOpen = parseFloat(curDay[1] || refOpen);
+        dailyVolume = parseFloat(curDay[5] || 0);
+      } else {
+        const tr03 = getTr03BoundaryUnixSec();
+        const dayCandles = candles.filter(c => c.time >= tr03);
+        if (dayCandles.length) {
+          refOpen = dayCandles[0].open;
+          dailyVolume = volumes.filter(v => v.time >= tr03).reduce((acc, x) => acc + x.value, 0);
+        }
       }
     }
   } catch (_) {}
@@ -316,13 +348,19 @@ async function fetchYahooKlinesStatic(symbol, interval, type) {
     "1h": { yInt: "60m", range: "730d" },
     "2h": { yInt: "60m", range: "730d" },
     "4h": { yInt: "60m", range: "730d" },
-    "1d": { yInt: "1d", range: "max" },
-    "1w": { yInt: "1wk", range: "max" },
-    "1M": { yInt: "1mo", range: "max" }
+    "1d": { yInt: "1d", range: "10y" },
+    "1w": { yInt: "1wk", range: "10y" },
+    "1M": { yInt: "1mo", range: "10y" }
   };
   const cfg = yTfMap[baseTf] || { yInt: "15m", range: "60d" };
-  const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ySym) + "?interval=" + cfg.yInt + "&range=" + cfg.range + "&includePrePost=false";
-  const json = await fetchJsonWithCorsProxy(url);
+  let json = null;
+  try {
+    const url1 = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ySym) + "?interval=" + cfg.yInt + "&range=" + cfg.range + "&includePrePost=false";
+    json = await fetchJsonWithCorsProxy(url1);
+  } catch (_) {
+    const url2 = "https://query2.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ySym) + "?interval=" + cfg.yInt + "&range=" + cfg.range + "&includePrePost=false";
+    json = await fetchJsonWithCorsProxy(url2);
+  }
   const result = json?.chart?.result?.[0];
   if (!result || !Array.isArray(result.timestamp)) {
     throw new Error("Yahoo grafik verisi boş");
@@ -1425,7 +1463,7 @@ async function loadChartData(isLivePoll = false) {
         const lastVma = sliceSum / state.volMaLength;
         volumeMASeries.update({ time: state.volumes[state.volumes.length - 1].time, value: lastVma });
       }
-      if (data.daily_volume) state.activeDailyVol = data.daily_volume;
+      if (data.daily_volume !== null && data.daily_volume !== undefined) state.activeDailyVol = data.daily_volume;
 
       const lastC = state.candles[state.candles.length - 1];
       const lastVol = state.volumes[state.volumes.length - 1]?.value;
@@ -1446,7 +1484,7 @@ async function loadChartData(isLivePoll = false) {
     state.fullVolumes = state.rawFullVolumes;
     state.refOpen = data.ref_open;
     if (data.prev_close) state.prevClose = data.prev_close;
-    if (data.daily_volume) state.activeDailyVol = data.daily_volume;
+    if (data.daily_volume !== null && data.daily_volume !== undefined) state.activeDailyVol = data.daily_volume;
     state.loadedSymbol = state.symbol;
 
     if (state.rawFullCandles.length > 0) {
@@ -1709,13 +1747,13 @@ async function refreshWatchlistQuotes(forceAll = false) {
       const futMap = new Map(Array.isArray(futArr) ? futArr.map(x => [x.symbol, x]) : []);
       const spotMap = new Map(Array.isArray(spotArr) ? spotArr.map(x => [x.symbol, x]) : []);
 
-      for (const sym of cryptoSyms) {
+      await Promise.all(cryptoSyms.map(async (sym) => {
         const isFut = sym.endsWith(".P");
         const clean = isFut ? sym.slice(0, -2) : sym;
         const tick = isFut ? futMap.get(clean) : spotMap.get(clean);
-        if (!tick) continue;
+        if (!tick) return;
         const last = parseFloat(tick.lastPrice);
-        const dailyVol = parseFloat(tick.volume || 0);
+        let dailyVol = parseFloat(tick.volume || 0);
         let prevClose = parseFloat(tick.openPrice || last);
         let chgPct = parseFloat(tick.priceChangePercent || 0);
 
@@ -1727,31 +1765,36 @@ async function refreshWatchlistQuotes(forceAll = false) {
             const kArr = await safeFetchJson(kUrl);
             if (Array.isArray(kArr) && kArr[0]) {
               prevClose = parseFloat(kArr[0][1]);
+              dailyVol = parseFloat(kArr[0][5] || dailyVol);
               chgPct = prevClose ? ((last - prevClose) / prevClose) * 100 : chgPct;
             }
           } catch (_) {}
         }
         quotes[sym] = { last, change: chgPct, daily_volume: dailyVol, prev_close: prevClose };
-      }
+      }));
     }
 
     const nowMs = Date.now();
-    if (nonCryptoSyms.length > 0 && (forceAll || (nowMs - lastNonCryptoQuoteRefreshMs) > 60000)) {
+    if (nonCryptoSyms.length > 0 && (forceAll || (nowMs - lastNonCryptoQuoteRefreshMs) > 45000)) {
       lastNonCryptoQuoteRefreshMs = nowMs;
       await Promise.all(nonCryptoSyms.map(async (item) => {
         try {
           const ySym = mapSymbolToYahoo(item.symbol, item.type);
-          const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ySym) + "?interval=1d&range=5d";
-          const json = await fetchJsonWithCorsProxy(url);
-          const meta = json?.chart?.result?.[0]?.meta;
+          const url1 = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ySym) + "?interval=1d&range=5d";
+          const json = await fetchJsonWithCorsProxy(url1);
+          const res0 = json?.chart?.result?.[0];
+          const meta = res0?.meta;
           if (meta && meta.regularMarketPrice != null) {
             const last = Number(meta.regularMarketPrice);
-            const prev = Number(meta.chartPreviousClose || meta.previousClose || last);
+            const closes = res0?.indicators?.quote?.[0]?.close?.filter(x => x != null) || [];
+            const prev = Number(meta.chartPreviousClose || meta.previousClose || (closes.length > 1 ? closes[closes.length - 2] : last));
             const chg = prev ? ((last - prev) / prev) * 100 : 0;
+            const vols = res0?.indicators?.quote?.[0]?.volume?.filter(x => x != null) || [];
+            const dVol = Number(meta.regularMarketVolume || (vols.length ? vols[vols.length - 1] : 0));
             quotes[item.symbol.toUpperCase()] = {
               last,
               change: chg,
-              daily_volume: Number(meta.regularMarketVolume || 0),
+              daily_volume: dVol,
               prev_close: prev
             };
           }
@@ -1772,7 +1815,10 @@ async function refreshWatchlistQuotes(forceAll = false) {
     });
 
     const activeQ = quotes[state.symbol.toUpperCase()];
-    if (activeQ?.prev_close) state.prevClose = activeQ.prev_close;
+    if (activeQ) {
+      if (activeQ.prev_close) state.prevClose = activeQ.prev_close;
+      if (activeQ.daily_volume !== undefined) state.activeDailyVol = activeQ.daily_volume;
+    }
     if (state.candles && state.candles.length > 0) {
       const lastBar = state.candles[state.candles.length - 1];
       const lastVol = state.volumes[state.volumes.length - 1]?.value;
