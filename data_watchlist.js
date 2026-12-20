@@ -2606,7 +2606,7 @@ document.getElementById("run-ai-btn")?.addEventListener("click", async () => {
     alert("Lütfen yukarıdaki kutuya Google Gemini API anahtarınızı girin.");
     return;
   }
-  if (activeAiTask === "pine" && !promptText) {
+if (activeAiTask === "pine" && !promptText) {
     alert("Lütfen üretmek istediğiniz gösterge veya stratejiyi yazın.");
     return;
   }
@@ -2620,7 +2620,7 @@ document.getElementById("run-ai-btn")?.addEventListener("click", async () => {
     : buildChartAiContext();
 
   const fullPrompt = activeAiTask === "pine"
-    ? `Sen uzman bir TradingView Pine Script v5/v6 geliştiricisisin. Kullanıcının isteğine uygun temiz, çalışır Pine Script kodu üret ve ```pinescript kod bloğu içinde ver.\nİstek: ${promptText}\nMevcut Editör Kodu:\n${context.current_code}`
+    ? `Sen uzman bir TradingView Pine Script v5/v6 geliştiricisisin. Kullanıcının isteğine uygun temiz, çalışır Pine Script kodu üret ve pinescript kod bloğu içinde ver.\nİstek: ${promptText}\nMevcut Editör Kodu:\n${context.current_code}`
     : `Sen profesyonel bir teknik analiz uzmanısın. Aşağıdaki grafik verilerine göre Türkçe teknik analiz, destek/direnç seviyeleri ve olası senaryoları özetle.\nGrafik Verisi: ${JSON.stringify(context)}\nKullanıcı Sorusu: ${promptText || "Genel teknik görünüm ve kritik seviyeleri yorumla."}`;
 
   try {
