@@ -2,261 +2,295 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Harun Terminal • BIST &amp; Kripto Grafik</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pro Terminal v2.28</title>
   <link rel="stylesheet" href="terminal.css" />
-  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
-<body>
-  <header id="topbar">
-    <div id="brand" onclick="resetToHome()" title="Ana Ekrana Dön (PLTUR 1G)">
-      <span class="brand-dot"></span>
-      <span>HarunTerminal</span>
-    </div>
-
-    <div class="top-group search-wrapper">
-      <input type="text" id="symbolInput" placeholder="Sembol Ara (PLTUR, BTCUSDT...)" autocomplete="off" />
-      <div id="searchResults"></div>
-    </div>
-
-    <div class="top-group market-tabs">
-      <button class="market-btn active" data-market="bist">BIST</button>
-      <button class="market-btn" data-market="kripto">KRİPTO</button>
-      <button class="market-btn" data-market="abd">ABD</button>
-      <button class="market-btn" data-market="emtia">EMTİA / FX</button>
-    </div>
-
-    <div class="top-group tf-tabs">
-      <button class="tf-btn" data-tf="1m">1d</button>
-      <button class="tf-btn" data-tf="5m">5d</button>
-      <button class="tf-btn" data-tf="15m">15d</button>
-      <button class="tf-btn" data-tf="1h">1S</button>
-      <button class="tf-btn" data-tf="4h">4S</button>
-      <button class="tf-btn active" data-tf="1d">1G</button>
-      <button class="tf-btn" data-tf="1w">1H</button>
-    </div>
-
-    <div class="top-group">
-      <button id="btnTogglePine" class="action-btn" title="İndikatörler ve Pine Script Editörü">
-        <span>ƒx</span> İndikatörler
+<body class="theme-dark">
+  <!-- ÜST ARAÇ ÇUBUĞU (TOP BAR) -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="btnSymbolSearch" class="tb-btn symbol-btn" title="Sembol Ara">
+        <span id="activeSymbolLabel">BIST:PLTUR</span>
+        <span class="tb-caret">▾</span>
       </button>
-      <button id="btnOpenAlarm" class="action-btn" title="Yeni Fiyat / İndikatör Alarmı">
-        <span>🔔</span> Alarm
+
+      <div class="tb-divider"></div>
+
+      <!-- Zaman Dilimleri -->
+      <div id="tfBar" class="tf-bar">
+        <button class="tf-btn" data-tf="1m">1d</button>
+        <button class="tf-btn" data-tf="5m">5d</button>
+        <button class="tf-btn" data-tf="15m">15d</button>
+        <button class="tf-btn active" data-tf="1h">1s</button>
+        <button class="tf-btn" data-tf="4h">4s</button>
+        <button class="tf-btn" data-tf="1d">1G</button>
+        <button class="tf-btn" data-tf="1w">1H</button>
+      </div>
+      <button id="btnManageTF" class="tb-btn icon-only" title="Zaman Dilimlerini Özelleştir">▾</button>
+
+      <div class="tb-divider"></div>
+
+      <!-- Grafik Tipi Seçici -->
+      <div class="dropdown-wrap">
+        <button id="btnChartType" class="tb-btn" title="Mum / Grafik Tipi">
+          <span id="activeChartTypeLabel">Mumlar</span> ▾
+        </button>
+        <div id="chartTypeMenu" class="dropdown-menu hidden">
+          <button class="dd-item" data-ctype="candles">Mumlar</button>
+          <button class="dd-item" data-ctype="hollow">İçi Boş Mumlar</button>
+          <button class="dd-item" data-ctype="bars">Çubuklar</button>
+          <button class="dd-item" data-ctype="line">Çizgi</button>
+          <button class="dd-item" data-ctype="area">Alan</button>
+        </div>
+      </div>
+
+      <div class="tb-divider"></div>
+
+      <!-- İndikatörler & Pine Script -->
+      <button id="btnOpenIndicators" class="tb-btn" title="Göstergeler ve Harun Sistem v2">
+        ƒx Göstergeler
+      </button>
+      <button id="btnOpenPineEditor" class="tb-btn" title="Pine Script Editörü">
+        &lt;/&gt; Pine Editör
+      </button>
+
+      <div class="tb-divider"></div>
+
+      <!-- Alarm Oluştur -->
+      <button id="btnCreateAlarm" class="tb-btn" title="Yeni Fiyat / İndikatör / Sinyal Alarmı">
+        🔔 Alarm
       </button>
     </div>
 
-    <div class="top-group" style="margin-left:auto;">
-      <button id="btnScaleAuto" class="tool-pill active" title="Otomatik Ölçek">Oto</button>
-      <button id="btnScaleLog" class="tool-pill" title="Logaritmik Ölçek">Log</button>
-      <button id="btnScalePct" class="tool-pill" title="Yüzdesel Ölçek">%</button>
-      <button id="btnResetView" class="tool-pill" title="Grafiği Ekrana Sığdır">Sığdır</button>
-      <button id="btnToggleWatchlist" class="action-btn mobile-only">Liste</button>
+    <div class="topbar-right">
+      <div id="ohlcLegend" class="ohlc-legend">
+        <span>A: <b id="legOpen">-</b></span>
+        <span>Y: <b id="legHigh">-</b></span>
+        <span>D: <b id="legLow">-</b></span>
+        <span>K: <b id="legClose">-</b></span>
+        <span id="legChange" class="leg-chg">-</span>
+      </div>
+
+      <div class="tb-divider"></div>
+
+      <button id="btnFitChart" class="tb-btn icon-only" title="Grafiği Otomatik Sığdır">⊡</button>
+      <button id="btnToggleTheme" class="tb-btn icon-only" title="Koyu / Açık Tema">◐</button>
+      <button id="btnSaveWorkspace" class="tb-btn" title="Çalışma Alanını Kaydet">💾 Kaydet</button>
+      <button id="btnToggleRightPanel" class="tb-btn icon-only active" title="Sağ Paneli Aç/Kapat">◫</button>
     </div>
   </header>
 
-  <div id="main">
-    <div id="leftbar">
-      <button class="draw-btn active" data-tool="cursor" title="İmleç / Seçim (ESC)">⌖</button>
-      <button class="draw-btn" data-tool="trendline" title="Trend Çizgisi">╱</button>
-      <button class="draw-btn" data-tool="hline" title="Yatay Destek/Direnç Çizgisi">─</button>
-      <button class="draw-btn" data-tool="vline" title="Dikey Zaman Çizgisi">│</button>
-      <button class="draw-btn" data-tool="fib" title="Fibonacci Düzeltmesi">Fib</button>
-      <button class="draw-btn" data-tool="rect" title="Fiyat Aralığı / Kutu">▭</button>
-      <button class="draw-btn" data-tool="measure" title="Yönlü Fiyat &amp; Yüzde Ölçümü">📏</button>
-      <button class="draw-btn" data-tool="text" title="Grafiğe Metin Notu Ekle">T</button>
-      <div class="left-sep"></div>
-      <button id="btnMagnet" class="draw-btn" title="Mıknatıs Modu (OHLC Yapışma)">🧲</button>
-      <button id="btnUndoDraw" class="draw-btn" title="Son Çizimi Geri Al">↩</button>
-      <button id="btnClearDraw" class="draw-btn danger" title="Bu Semboldeki Tüm Çizimleri Sil">🗑</button>
-    </div>
+  <!-- ANA ÇALIŞMA ALANI -->
+  <div class="workspace">
+    <!-- SOL ÇİZİM ARAÇ ÇUBUĞU -->
+    <aside class="left-toolbar" id="leftToolbar">
+      <button class="tool-btn active" data-tool="cursor" title="İmleç / Seçim (ESC)">✛</button>
+      <button class="tool-btn" data-tool="trendline" title="Trend Çizgisi">╱</button>
+      <button class="tool-btn" data-tool="ray" title="Işın (Ray)">↗</button>
+      <button class="tool-btn" data-tool="hline" title="Yatay Çizgi">―</button>
+      <button class="tool-btn" data-tool="vline" title="Dikey Çizgi">│</button>
+      <button class="tool-btn" data-tool="channel" title="Paralel Kanal">⫽</button>
+      <button class="tool-btn" data-tool="fib" title="Fibonacci Düzeltmesi">☰</button>
+      <button class="tool-btn" data-tool="rect" title="Dikdörtgen Bölge">▭</button>
+      <button class="tool-btn" data-tool="long" title="Alış (Long) Pozisyon Aracı">▲L</button>
+      <button class="tool-btn" data-tool="short" title="Satış (Short) Pozisyon Aracı">▼S</button>
+      <button class="tool-btn" data-tool="measure" title="Yönlü Ok Ölçüm Aracı">📏</button>
+      <button class="tool-btn" data-tool="text" title="Grafik Üzeri Metin Notu">T</button>
 
-    <div id="chartArea">
-      <div id="chartLegend">
-        <div class="legend-top">
-          <span id="legSymbol" class="leg-sym">PLTUR</span>
-          <span id="legMarket" class="leg-badge">BIST</span>
-          <span id="legTf" class="leg-badge">1G</span>
-          <span id="legOhlc" class="leg-ohlc">A: - Y: - D: - K: -</span>
-          <span id="legChange" class="leg-chg">+0.00%</span>
-        </div>
-        <div id="activeIndicatorsList" class="legend-indicators"></div>
-      </div>
+      <div class="lt-divider"></div>
 
-      <div id="tvChart"></div>
-      <canvas id="overlayCanvas"></canvas>
+      <button id="btnMagnetToggle" class="tool-btn" title="Mıknatıs Modu (OHLC Yapışma)">🧲</button>
+      <button id="btnLockDrawings" class="tool-btn" title="Tüm Çizimleri Kilitle">🔓</button>
+      <button id="btnHideDrawings" class="tool-btn" title="Çizimleri Gizle / Göster">👁</button>
+      <button id="btnUndoDrawing" class="tool-btn" title="Son Çizimi Geri Al">↩</button>
+      <button id="btnClearAllDrawings" class="tool-btn danger" title="Semboldeki Tüm Çizimleri Sil">🗑</button>
+    </aside>
 
-      <button id="btnScrollLatest" class="scroll-latest-btn" title="En Son Muma Git">⇥</button>
-
-      <div id="drawStyleBar" class="floating-bar hidden">
-        <span>Renk:</span>
-        <input type="color" id="drawColorInput" value="#2962ff" />
-        <span>Kalınlık:</span>
-        <select id="drawWidthInput">
-          <option value="1">1px</option>
-          <option value="2" selected>2px</option>
-          <option value="3">3px</option>
-          <option value="4">4px</option>
+    <!-- MERKEZ GRAFİK ALANI -->
+    <main class="chart-stage">
+      <!-- Seçili Çizim Hızlı Stil Çubuğu -->
+      <div id="drawingStyleToolbar" class="draw-style-bar hidden">
+        <input type="color" id="drawColorPicker" value="#2962ff" title="Çizgi Rengi" />
+        <select id="drawWidthSelect" title="Çizgi Kalınlığı">
+          <option value="1">1 px</option>
+          <option value="2" selected>2 px</option>
+          <option value="3">3 px</option>
+          <option value="4">4 px</option>
         </select>
-        <select id="drawDashInput">
+        <select id="drawDashSelect" title="Çizgi Stili">
           <option value="solid">Düz</option>
           <option value="dashed">Kesikli</option>
           <option value="dotted">Noktalı</option>
         </select>
-        <button id="btnDeleteSelectedDraw" class="mini-danger">Seçiliyi Sil</button>
+        <button id="btnDeleteSelectedDrawing" class="ds-del-btn" title="Seçili Çizimi Sil">Sil</button>
       </div>
 
-      <div id="pineDrawer" class="hidden">
-        <div class="drawer-header">
-          <div class="drawer-tabs">
-            <button class="dtab active" data-dtab="presets">Hazır &amp; Kayıtlı İndikatörler</button>
-            <button class="dtab" data-dtab="editor">Pine Script Editör (v5/v6)</button>
-          </div>
-          <button id="btnClosePine" class="close-x">✕</button>
-        </div>
+      <!-- Aktif İndikatör Etiketleri (Legend) -->
+      <div id="indicatorLegendBox" class="ind-legend-box"></div>
 
-        <div id="dtabPresets" class="drawer-body">
-          <div class="preset-grid">
-            <div class="preset-card">
-              <div>
-                <strong>Harun Sistem v2 (Tam Paket)</strong>
-                <p>EMA 200, KAMA 21, Likidite Tuzakları, Ay Evreleri ve ATR Risk Seviyeleri</p>
-              </div>
-              <button class="add-ind-btn" data-preset="harun_v2">+ Ekle</button>
-            </div>
-            <div class="preset-card">
-              <div>
-                <strong>Bollinger Bantları (BB 20, 2)</strong>
-                <p>Üst, Orta (SMA 20) ve Alt Bant</p>
-              </div>
-              <button class="add-ind-btn" data-preset="bb">+ Ekle</button>
-            </div>
-            <div class="preset-card">
-              <div>
-                <strong>KAMA (Kaufman Adaptive MA)</strong>
-                <p>Piyasa gürültüsüne uyarlanan akıllı trend çizgisi (21)</p>
-              </div>
-              <button class="add-ind-btn" data-preset="kama">+ Ekle</button>
-            </div>
-            <div class="preset-card">
-              <div>
-                <strong>EMA 20 / 50 / 200 Üçlü Set</strong>
-                <p>Kısa, orta ve uzun vadeli üssel hareketli ortalamalar</p>
-              </div>
-              <button class="add-ind-btn" data-preset="ema_triple">+ Ekle</button>
-            </div>
-            <div class="preset-card">
-              <div>
-                <strong>Hacim Profili (VCC / VPVR)</strong>
-                <p>Görünür aralıktaki POC (Kontrol Noktası) seviyesi</p>
-              </div>
-              <button class="add-ind-btn" data-preset="vpvr">+ Ekle</button>
-            </div>
-            <div class="preset-card">
-              <div>
-                <strong>RSI (14) &amp; Aşırı Alım/Satım</strong>
-                <p>Alt panelde Göreceli Güç Endeksi</p>
-              </div>
-              <button class="add-ind-btn" data-preset="rsi">+ Ekle</button>
-            </div>
-          </div>
+      <!-- Lightweight Charts Container & Çizim Canvas Katmanı -->
+      <div id="chartContainer" class="chart-container"></div>
+      <canvas id="drawingCanvas" class="drawing-canvas"></canvas>
 
-          <div class="saved-scripts-section">
-            <h4>Kayıtlı Özel Pine Scriptlerim</h4>
-            <div id="savedScriptsList" class="saved-scripts-list"></div>
-          </div>
-        </div>
+      <!-- Geriye Gidince Sağ Altta Çıkan "Son Muma Git" Butonu -->
+      <button id="btnScrollLatest" class="scroll-latest-btn" style="display:none;" title="En Son Muma Dön">
+        Son Muma Git ⇥
+      </button>
 
-        <div id="dtabEditor" class="drawer-body hidden">
-          <div class="editor-toolbar">
-            <input type="text" id="pineScriptName" placeholder="İndikatör Adı (Örn: Özel KAMA Stratejim)" />
-            <button id="btnRunPine" class="action-btn primary">▶ Grafiğe Ekle &amp; Kaydet</button>
-            <button id="btnLoadSamplePine" class="action-btn">Örnek Kod Yükle</button>
-          </div>
-          <textarea id="pineCodeInput" spellcheck="false" placeholder="//@version=6
-indicator('Özel İndikatörüm', overlay=true)
-len = input.int(21, 'Periyot')
-src = close
-plot(ta.ema(src, len), color=#2962ff, linewidth=2)"></textarea>
-          <div id="pineStatus" class="pine-status"></div>
-        </div>
+      <!-- Alt Ölçek Kontrolleri -->
+      <div class="scale-controls">
+        <button id="btnScaleAuto" class="sc-btn active" title="Otomatik Ölçek">A</button>
+        <button id="btnScaleLog" class="sc-btn" title="Logaritmik Ölçek">L</button>
+        <button id="btnScalePct" class="sc-btn" title="Yüzde Ölçek">%</button>
       </div>
-    </div>
+    </main>
 
-    <div id="rightbar">
-      <div class="right-header">
-        <span>İzleme Listesi</span>
-        <button id="btnRefreshWatchlist" title="Fiyatları Yenile">↻</button>
-      </div>
-      <div class="watchlist-add-row">
-        <input type="text" id="watchAddInput" placeholder="Sembol ekle (ör: THYAO)" />
-        <button id="btnAddWatch">+</button>
-      </div>
-      <div id="watchlistContainer" class="watchlist-items"></div>
-
-      <div class="symbol-detail-box" id="symbolDetailBox">
-        <div class="detail-title">
-          <strong id="detSymbol">PLTUR</strong>
-          <span id="detExchange">BIST • PAY</span>
-        </div>
-        <div class="detail-price-row">
-          <span id="detPrice" class="det-price">-</span>
-          <span id="detChange" class="det-chg">-</span>
-        </div>
-        <div class="detail-grid">
-          <div><span>Gün Yüksek</span><strong id="detHigh">-</strong></div>
-          <div><span>Gün Düşük</span><strong id="detLow">-</strong></div>
-          <div><span>Hacim</span><strong id="detVol">-</strong></div>
-          <div><span>AOF (Tahmini)</span><strong id="detVwap">-</strong></div>
-        </div>
+    <!-- SAĞ PANEL (İZLEME LİSTESİ & ALARMLAR & AKTİF GÖSTERGELER) -->
+    <aside id="rightSidebar" class="right-sidebar">
+      <div class="rs-tabs">
+        <button class="rs-tab active" data-rstab="watchlist">İzleme Listesi</button>
+        <button class="rs-tab" data-rstab="alarms">Alarmlar (<span id="alarmBadgeCount">0</span>)</button>
+        <button class="rs-tab" data-rstab="indicators">Göstergeler</button>
       </div>
 
-      <div class="alarms-panel">
-        <div class="right-header">
+      <!-- Sekme 1: İzleme Listesi -->
+      <div id="rsTabWatchlist" class="rs-pane">
+        <div class="wl-add-row">
+          <input type="text" id="wlQuickAddInput" placeholder="Sembol ekle (örn: BIST:THYAO)..." />
+          <button id="btnWlQuickAdd">+</button>
+        </div>
+        <div id="watchlistItems" class="wl-list"></div>
+      </div>
+
+      <!-- Sekme 2: Alarmlar -->
+      <div id="rsTabAlarms" class="rs-pane hidden">
+        <div class="pane-header">
           <span>Aktif Alarmlar</span>
-          <span id="alarmCountBadge" class="badge-count">0</span>
+          <button id="btnPanelNewAlarm" class="mini-primary-btn">+ Yeni</button>
         </div>
-        <div id="activeAlarmsList" class="alarms-list"></div>
+        <div id="alarmsListContainer" class="alarms-list"></div>
       </div>
-    </div>
+
+      <!-- Sekme 3: Aktif Göstergeler -->
+      <div id="rsTabIndicators" class="rs-pane hidden">
+        <div class="pane-header">
+          <span>Grafikteki Göstergeler</span>
+          <button id="btnPanelAddInd" class="mini-primary-btn">+ Ekle</button>
+        </div>
+        <div id="panelIndicatorsList" class="ind-panel-list"></div>
+      </div>
+    </aside>
   </div>
 
-  <div id="alarmModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3>Yeni Fiyat / İndikatör Alarmı</h3>
-        <button id="btnCloseAlarmModal" class="close-x">✕</button>
+  <!-- MODAL 1: SEMBOL ARAMA -->
+  <div id="symbolModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Sembol Ara (BIST & Binance Futures)</h3>
+        <button class="modal-close" data-close="symbolModal">✕</button>
       </div>
       <div class="modal-body">
-        <label>Sembol</label>
-        <input type="text" id="alarmSymbolInput" readonly />
-
-        <label>Koşul Türü</label>
-        <select id="alarmConditionInput">
-          <option value="cross_up">Fiyat Yukarı Keserse (≥)</option>
-          <option value="cross_down">Fiyat Aşağı Keserse (≤)</option>
-          <option value="pct_up">Günlük Değişim % Üzerine Çıkarsa</option>
-          <option value="pct_down">Günlük Değişim % Altına Düşerse</option>
-        </select>
-
-        <label>Hedef Değer</label>
-        <input type="number" step="any" id="alarmTargetInput" placeholder="Örn: 32.50" />
-
-        <label>Alarm Notu</label>
-        <input type="text" id="alarmNoteInput" placeholder="Örn: Direnç kırılımı, hacim kontrol et" />
-      </div>
-      <div class="modal-footer">
-        <button id="btnCancelAlarm" class="action-btn">İptal</button>
-        <button id="btnSaveAlarm" class="action-btn primary">Alarmı Kaydet</button>
+        <input type="text" id="symbolSearchInput" class="modal-input" placeholder="BIST:PLTUR, KTLEV, DOFRB, BETAE, BINANCE:BTCUSDT.P..." />
+        <div class="market-filter-tabs">
+          <button class="mf-btn active" data-mkt="ALL">Tümü</button>
+          <button class="mf-btn" data-mkt="BIST">BIST</button>
+          <button class="mf-btn" data-mkt="BINANCE">Binance Futures</button>
+        </div>
+        <div id="symbolSearchResults" class="search-results-list"></div>
       </div>
     </div>
   </div>
 
-  <div id="toastContainer"></div>
+  <!-- MODAL 2: GÖSTERGELER & HARUN SİSTEM V2 -->
+  <div id="indicatorsModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Teknik Göstergeler ve Stratejiler</h3>
+        <button class="modal-close" data-close="indicatorsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="presetIndicatorsCatalog" class="ind-catalog"></div>
+      </div>
+    </div>
+  </div>
 
-  <script src="state.js"></script>
-  <script src="drawings.js"></script>
+  <!-- MODAL 3: PINE SCRIPT EDİTÖRÜ -->
+  <div id="pineModal" class="modal-backdrop hidden">
+    <div class="modal-box modal-lg">
+      <div class="modal-head">
+        <h3>Pine Script v5/v6 Çalışma Alanı</h3>
+        <button class="modal-close" data-close="pineModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="text" id="pineScriptTitle" class="modal-input" placeholder="Gösterge Adı (örn: Özel KAMA + EMA)" />
+        <textarea id="pineCodeArea" class="pine-textarea" rows="12" placeholder="//@version=6&#10;indicator('Özel İndikatör', overlay=true)&#10;..."></textarea>
+        <div class="modal-actions">
+          <button id="btnCompilePine" class="primary-btn">Grafiğe Ekle ve Kaydet</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: GELİŞMİŞ ALARM OLUŞTURUCU -->
+  <div id="alarmModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Alarm Oluştur</h3>
+        <button class="modal-close" data-close="alarmModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">Sembol</label>
+        <input type="text" id="alarmSymbolField" class="modal-input" readonly />
+
+        <label class="field-label">Kaynak (Fiyat veya İndikatör)</label>
+        <select id="alarmSourceSelect" class="modal-input">
+          <option value="price">Son Fiyat (Close)</option>
+        </select>
+
+        <label class="field-label">Koşul</label>
+        <select id="alarmConditionSelect" class="modal-input">
+          <option value="cross_up">Yukarı Kesti (Cross Up)</option>
+          <option value="cross_down">Aşağı Kesti (Cross Down)</option>
+          <option value="greater">Büyük veya Eşit (≥)</option>
+          <option value="less">Küçük veya Eşit (≤)</option>
+          <option value="signal">Harun Sistem v2 Sinyali (AL / SAT / TUZAK)</option>
+        </select>
+
+        <div id="alarmTargetWrap">
+          <label class="field-label">Hedef Değer / Karşı Kaynak</label>
+          <input type="text" id="alarmTargetValue" class="modal-input" placeholder="Fiyat girin veya indikatör seçin" />
+        </div>
+
+        <div id="alarmSignalWrap" class="hidden">
+          <label class="field-label">Tetiklenecek Sinyal</label>
+          <select id="alarmSignalType" class="modal-input">
+            <option value="AL">AL Sinyali</option>
+            <option value="SAT">SAT Sinyali</option>
+            <option value="TUZAK+">TUZAK+ (Ayı Tuzağı)</option>
+            <option value="TUZAK-">TUZAK- (Boğa Tuzağı)</option>
+          </select>
+        </div>
+
+        <label class="field-label">Alarm Notu</label>
+        <input type="text" id="alarmNoteField" class="modal-input" placeholder="Örn: KAMA kırılımı sonrası onay" />
+
+        <div class="modal-actions">
+          <button id="btnSaveAlarmModal" class="primary-btn">Alarmı Kaydet</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST BİLDİRİM ALANI -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- SCRIPTLER (YÜKLEME SIRASI KRİTİKTİR: ÖNCE CORE_INIT) -->
+  <script src="core_init.js"></script>
+  <script src="data_watchlist_4.js"></script>
   <script src="indicators.js"></script>
-  <script src="alarms.js"></script>
-  <script src="data_watchlist.js"></script>
+  <script src="drawings_2.js"></script>
+  <script src="alarms_2.js"></script>
 </body>
 </html>
